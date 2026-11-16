@@ -1,8 +1,13 @@
 <template name="notificationBanner">
-    <div class="notification-banner">
+    {{#unless isDismissed}}
+    <div class="notification-banner" role="region" aria-label="Site announcement">
         <div class="container banner-content">
-            <span>New update available: <a href="https://next.phamerator.org" class="release-notes-link">Phamerator v3</a>
-                is now live!</span>
+            <span class="banner-text">
+                A new version of Phamerator is now available!
+                <a href="https://phamerator.org" class="new-version-link">Switch to phamerator.org &rarr;</a>
+            </span>
+            <button type="button" class="btn-close banner-dismiss-btn" aria-label="Dismiss announcement"></button>
         </div>
     </div>
+    {{/unless}}
 </template>

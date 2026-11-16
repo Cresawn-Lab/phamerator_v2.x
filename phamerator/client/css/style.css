@@ -7,7 +7,7 @@ body {
     font-family: "Raleway-Light", "Roboto", "Open Sans", "Helvetica Neue", "Helvetica", "Arial", sans-serif;
     margin: 0px;
     padding: 0px;
-    padding-top: 56px;
+    padding-top: var(--header-height, 56px);
     color: #555555;
     min-width: 320px;
     font-size: 14.5px;
@@ -248,7 +248,7 @@ text.horizontalAlign {
 #genome-map-tabs {
     position: -webkit-sticky;
     position: sticky;
-    top: 56px;
+    top: var(--header-height, 56px);
     z-index: 1020;
     background-color: #ffffff;
     box-shadow: 0 2px 5px rgba(0, 0, 0, 0.08);
@@ -475,65 +475,59 @@ li.phageSelector {
 
 /* Notification Banner */
 .notification-banner {
-    background: #450084;
-    color: white;
+    background: #f3d27a;
+    color: #2b0054;
     width: 100%;
-    height: 40px;
+    min-height: 38px;
+    padding: 6px 12px;
     display: flex;
     align-items: center;
     justify-content: center;
-    position: fixed;
-    top: 0;
-    left: 0;
-    z-index: 1002;
     font-family: 'Raleway-Regular', sans-serif;
-    font-size: 0.95rem;
-    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
+    font-size: 0.92rem;
+    font-weight: 500;
+    border-bottom: 1px solid rgba(43, 0, 84, 0.2);
 }
 
 .notification-banner .banner-content {
     display: flex;
     justify-content: center;
     align-items: center;
-    gap: 10px;
+    gap: 12px;
 }
 
-.notification-banner .release-notes-link {
-    color: #ffcc80 !important;
+.notification-banner .banner-text {
+    flex: 1;
+    text-align: center;
+}
+
+.notification-banner .new-version-link {
+    color: #450084 !important;
     text-decoration: underline;
-    font-weight: 600;
-    margin-left: 5px;
+    font-weight: 700;
+    margin-left: 4px;
+    white-space: nowrap;
     transition: color 0.2s ease;
 }
 
-.notification-banner .release-notes-link:hover {
-    color: #ffe0b2 !important;
+.notification-banner .new-version-link:hover {
+    color: #2b0054 !important;
+}
+
+.notification-banner .banner-dismiss-btn {
+    flex-shrink: 0;
+    font-size: 0.75rem;
+    opacity: 0.7;
+}
+
+.notification-banner .banner-dismiss-btn:hover {
+    opacity: 1;
 }
 
 @media only screen and (max-width: 600px) {
     .notification-banner {
-        font-size: 0.8rem;
-        height: auto;
-        padding: 8px 0;
-        text-align: center;
-    }
-
-    .notification-banner .banner-content {
-        flex-direction: column;
-        gap: 5px;
-    }
-
-    body {
-        padding-top: 116px;
-        /* Banner (~60px) + Mobile Nav (56px) */
-    }
-
-    .fixed-top nav {
-        top: 60px !important;
-    }
-
-    #genome-map-tabs {
-        top: 56px;
+        font-size: 0.82rem;
+        padding: 6px 10px;
     }
 }
 

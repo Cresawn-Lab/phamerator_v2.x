@@ -115,6 +115,65 @@ adjust_skew_all = function () {
 }
 
 var blastAlignmentsOutstanding = 0;
+var failedBlastPairs = [];
+
+function updateBlastBanners() {
+  var $queue = $("#blast-queue-banner");
+  var $error = $("#blast-error-banner");
+  var $svg = $("#svg-genome-map");
+
+  if (blastAlignmentsOutstanding > 0) {
+    $("#blast-queue-text").text(
+      blastAlignmentsOutstanding +
+        " alignment pair" +
+        (blastAlignmentsOutstanding === 1 ? "" : "s") +
+        " remaining in queue…"
+    );
+    $queue.removeClass("d-none").addClass("d-flex");
+    $error.removeClass("d-flex").addClass("d-none");
+    $svg.addClass("d-none");
+  } else if (failedBlastPairs.length > 0) {
+    var preview = failedBlastPairs
+      .slice(0, 3)
+      .map(function (p) {
+        return p.query.phagename + " vs " + p.subject.phagename;
+      })
+      .join(", ");
+    var extra =
+      failedBlastPairs.length > 3
+        ? " and " + (failedBlastPairs.length - 3) + " more"
+        : "";
+    $("#blast-error-text").text(
+      failedBlastPairs.length +
+        " pairwise alignment" +
+        (failedBlastPairs.length === 1 ? "" : "s") +
+        " failed (" +
+        preview +
+        extra +
+        "). Please retry to view the map."
+    );
+    $queue.removeClass("d-flex").addClass("d-none");
+    $error.removeClass("d-none").addClass("d-flex");
+    $svg.addClass("d-none");
+  } else {
+    $queue.removeClass("d-flex").addClass("d-none");
+    $error.removeClass("d-flex").addClass("d-none");
+    $svg.removeClass("d-none");
+  }
+}
+
+function pruneFailedBlastPairsForPhage(phagename) {
+  if (!phagename) return;
+  failedBlastPairs = failedBlastPairs.filter(function (p) {
+    return p.query.phagename !== phagename && p.subject.phagename !== phagename;
+  });
+}
+
+function pruneFailedBlastPair(queryName, subjectName) {
+  failedBlastPairs = failedBlastPairs.filter(function (p) {
+    return !(p.query.phagename === queryName && p.subject.phagename === subjectName);
+  });
+}
 
 function viewMapTabClicked() {
 }
@@ -675,7 +734,9 @@ function update_phages() {
           });
 
           alignedGenomes.remove({ query: v.query, subject: v.subject });
+          pruneFailedBlastPair(v.query, v.subject);
         });
+        updateBlastBanners();
         
         // Update HSPs after genome transition finishes (1000ms + small buffer)
         setTimeout(update_hsps, 1100, hspData);
@@ -1237,7 +1298,9 @@ function update_phages() {
     });
 
     alignedGenomes.remove({ query: v.query, subject: v.subject });
+    pruneFailedBlastPair(v.query, v.subject);
   });
+  updateBlastBanners();
 
   // Calculate the actual bounding box of all rendered SVG elements and adjust canvas height
   // This perfectly prevents rotated gene labels from being clipped at the bottom of the map
@@ -1283,6 +1346,8 @@ Template.phages.onCreated(function () {
     genomesWithSeqHandlers = [];
     selectedGenomes.remove({});
     alignedGenomes.remove({});
+    failedBlastPairs = [];
+    updateBlastBanners();
     hspData = [];
     if (typeof mapGroup !== 'undefined') {
       if (typeof update_phages === 'function') update_phages();
@@ -1331,12 +1396,18 @@ blast = function (q, d) {
 
   var query = q;
   var subject = d;
+  pruneFailedBlastPair(query.phagename, subject.phagename);
   alignedGenomes.update({ "query": query.phagename, "subject": subject.phagename }, { "query": query.phagename, "subject": subject.phagename }, { upsert: true });
+  updateBlastBanners();
 
   if (!query.phageID || !subject.phageID) {
     console.error("BLAST error: missing phageID for " + query.phagename + " or " + subject.phagename);
     blastAlignmentsOutstanding = blastAlignmentsOutstanding - 1;
-    // Do not remove from alignedGenomes to prevent infinite reactive loop
+    // Keep pair in alignedGenomes to prevent automatic retry loops in update_phages()
+    if (alignedGenomes.find({ query: query.phagename, subject: subject.phagename }).count() > 0) {
+      failedBlastPairs.push({ query: query, subject: subject, error: "Missing phageID" });
+    }
+    updateBlastBanners();
     if (blastAlignmentsOutstanding === 0) {
       window.requestAnimationFrame(function () {
         $(".restoring-your-work-toast").fadeOut();
@@ -1352,7 +1423,19 @@ blast = function (q, d) {
     blastAlignmentsOutstanding = blastAlignmentsOutstanding - 1;
     if (error) {
       console.error("BLAST failure for " + query.phagename + " vs " + subject.phagename + ":", error);
-      // Do not remove from alignedGenomes to prevent infinite reactive loop
+      // Keep pair in alignedGenomes to prevent automatic retry loops in update_phages();
+      // record it in failedBlastPairs so the map stays hidden until retried.
+      if (alignedGenomes.find({ query: query.phagename, subject: subject.phagename }).count() > 0) {
+        var errMsg = error.reason || error.message || String(error);
+        failedBlastPairs.push({ query: query, subject: subject, error: errMsg });
+        if (typeof M !== 'undefined' && typeof M.toast === 'function') {
+          M.toast({
+            html: 'BLAST alignment failed for ' + query.phagename + ' vs ' + subject.phagename + ': ' + errMsg,
+            classes: 'red'
+          });
+        }
+      }
+      updateBlastBanners();
       if (blastAlignmentsOutstanding === 0) {
         window.requestAnimationFrame(function () {
           $(".restoring-your-work-toast").fadeOut();
@@ -1360,7 +1443,11 @@ blast = function (q, d) {
         });
       }
     } else {
+      updateBlastBanners();
       drawBlastAlignments(blastAlignmentsOutstanding, data, query, subject);
+      if (blastAlignmentsOutstanding === 0 && failedBlastPairs.length === 0) {
+        $(".restoring-your-work-toast").fadeOut();
+      }
     }
   });
 };
@@ -1636,7 +1723,9 @@ Template.phages.events({
           selectedGenomes.remove({ phagename: phagename });
           alignedGenomes.remove({ query: phagename });
           alignedGenomes.remove({ subject: phagename });
+          pruneFailedBlastPairsForPhage(phagename);
         });
+        updateBlastBanners();
 
         window.requestAnimationFrame(function () {
           update_hsps(hspData);
@@ -1716,6 +1805,8 @@ Template.phages.events({
         selectedGenomes.remove({ "phagename": phagename });
         alignedGenomes.remove({ query: phagename });
         alignedGenomes.remove({ subject: phagename });
+        pruneFailedBlastPairsForPhage(phagename);
+        updateBlastBanners();
         
         const selectedPhageNames = selectedGenomes.find({}, { phagename: 1 }).fetch().map(d => d.phagename)
         const new_session_tRNAsHandler = Meteor.subscribe("selected_tRNAs", dataset, selectedPhageNames, {
@@ -1852,6 +1943,16 @@ Template.phages.events({
     }, 200);
   },
 
+  "click #retry-blast-btn": function (event, template) {
+    event.preventDefault();
+    var toRetry = failedBlastPairs.slice();
+    failedBlastPairs = [];
+    updateBlastBanners();
+    toRetry.forEach(function (pair) {
+      blast(pair.query, pair.subject);
+    });
+  },
+
   "click #clearSelection": function (event, template) {
     if (session_tRNAsHandler) {
       session_tRNAsHandler.stop();
@@ -1861,6 +1962,8 @@ Template.phages.events({
 
     selectedGenomes.remove({});
     alignedGenomes.remove({});
+    failedBlastPairs = [];
+    updateBlastBanners();
     hspData = [];
     var dataset = Session.get('currentDataset');
 

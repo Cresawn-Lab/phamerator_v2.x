@@ -180,6 +180,19 @@
     </div>
 
     <div class="tab-pane fade" id="genome-map" role="tabpanel">
+      <div id="blast-queue-banner" class="alert alert-info d-none align-items-center justify-content-between m-3 shadow-sm" role="status">
+        <div>
+          <strong>Computing pairwise BLAST alignments…</strong>
+          <span id="blast-queue-text" class="ms-1">Waiting for queued alignments to complete…</span>
+        </div>
+      </div>
+      <div id="blast-error-banner" class="alert alert-danger d-none align-items-center justify-content-between m-3 shadow-sm" role="alert">
+        <div>
+          <strong>Alignment computation incomplete:</strong>
+          <span id="blast-error-text" class="ms-1">One or more pairwise BLAST alignments could not be completed. Please retry to view the map.</span>
+        </div>
+        <button id="retry-blast-btn" type="button" class="btn btn-sm btn-danger ms-3 text-nowrap">Retry Failed Alignments</button>
+      </div>
       <svg id="svg-genome-map"></svg>
       
       <div class="position-fixed dropup" style="bottom: 65px; right: 24px; z-index: 1030;">

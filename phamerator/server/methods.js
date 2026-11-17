@@ -10,6 +10,9 @@ import { Roles } from 'meteor/alanning:roles';
 import { check, Match } from "meteor/check";
 import crypto from 'crypto';
 
+const VALID_DATASET_NAME = /^[a-zA-Z0-9_\-]+$/;
+const ALLOWED_COLLABORATE_ROLES = ['view'];
+
 /**
  * Check if the user is authorized to view data for a specific dataset
  * (either marked public: true, user is the dataset owner, or user has 'view'/'owner' scope in alanning:roles).
@@ -74,6 +77,7 @@ Meteor.methods({
   },
   "userExists": async function (username) {
     check(username, String);
+    if (!this.userId) throw new Meteor.Error('401', 'Not logged in');
     return !!await Meteor.users.findOneAsync({
       username: username
     });
@@ -83,10 +87,13 @@ Meteor.methods({
     check(role, String);
     check(group, String);
     if (!this.userId) throw new Meteor.Error('401', 'Not logged in');
+    if (!ALLOWED_COLLABORATE_ROLES.includes(role)) throw new Meteor.Error('400', 'Invalid role');
+    if (!VALID_DATASET_NAME.test(group)) throw new Meteor.Error('400', 'Invalid dataset name');
     const isOwner = await Roles.userIsInRoleAsync(this.userId, 'owner', group);
     if (!isOwner) throw new Meteor.Error('403', 'Not authorized: You must be an owner of this dataset.');
 
     const targetUserId = typeof user === 'object' ? user._id : user;
+    check(targetUserId, String);
     await Roles.addUsersToRolesAsync(targetUserId, role, group);
     const key = `selectedData.${group}`;
     const projection = { [key]: { genomeMaps: [] } };
@@ -97,10 +104,13 @@ Meteor.methods({
     check(role, String);
     check(group, String);
     if (!this.userId) throw new Meteor.Error('401', 'Not logged in');
+    if (!ALLOWED_COLLABORATE_ROLES.includes(role)) throw new Meteor.Error('400', 'Invalid role');
+    if (!VALID_DATASET_NAME.test(group)) throw new Meteor.Error('400', 'Invalid dataset name');
     const isOwner = await Roles.userIsInRoleAsync(this.userId, 'owner', group);
     if (!isOwner) throw new Meteor.Error('403', 'Not authorized: You must be an owner of this dataset.');
 
     const targetUserId = typeof user === 'object' ? user._id : user;
+    check(targetUserId, String);
     await Roles.removeUsersFromRolesAsync(targetUserId, role, group);
     await Meteor.users.updateAsync({ _id: targetUserId }, { $set: { "preferredDataset": "" } });
   },
@@ -108,11 +118,19 @@ Meteor.methods({
     check(role, String);
     check(group, String);
     if (!this.userId) throw new Meteor.Error('401', 'Not logged in');
+    if (!['view', 'owner'].includes(role)) throw new Meteor.Error('400', 'Invalid role');
+    if (!VALID_DATASET_NAME.test(group)) throw new Meteor.Error('400', 'Invalid dataset name');
     const isOwner = await Roles.userIsInRoleAsync(this.userId, 'owner', group);
     if (!isOwner) throw new Meteor.Error('403', 'Not authorized: You must be an owner of this dataset.');
 
-    var cursor = await Roles.getUsersInRoleAsync(role, group);
-    return await cursor.fetchAsync();
+    const cursor = await Roles.getUsersInRoleAsync(role, group, {
+      queryOptions: { fields: { _id: 1, name: 1, username: 1, 'profile.name': 1 } }
+    });
+    const users = await cursor.fetchAsync();
+    return users.map(u => ({
+      _id: u._id,
+      name: u.name || u.profile?.name || u.username || 'Unknown'
+    }));
   },
   "getDirectoryUsersForDataset": async function (group) {
     check(group, String);
@@ -162,7 +180,8 @@ Meteor.methods({
         query: queryPhageID,
         subject: subjectPhageID,
         dataset: dataset
-      })
+      }),
+      signal: AbortSignal.timeout(300000)
     });
 
     if (!response.ok) {
@@ -232,6 +251,8 @@ Meteor.methods({
     check(addGenome, Match.Maybe(Boolean));
     const userId = this.userId || Meteor.userId();
     if (!userId) return;
+    if (!VALID_DATASET_NAME.test(dataset)) throw new Meteor.Error('400', 'Invalid dataset name');
+    if (!await canViewDataset(userId, dataset)) throw new Meteor.Error('403', 'Not authorized');
 
     const userDoc = await Meteor.users.findOneAsync({ _id: userId }, { fields: { selectedData: 1 } });
     let selectedData = userDoc?.selectedData || {};
@@ -267,6 +288,8 @@ Meteor.methods({
     check(addFavorite, Boolean);
     const userId = this.userId || Meteor.userId();
     if (!userId) return;
+    if (!VALID_DATASET_NAME.test(dataset)) throw new Meteor.Error('400', 'Invalid dataset name');
+    if (!await canViewDataset(userId, dataset)) throw new Meteor.Error('403', 'Not authorized');
 
     const path = `selectedData.${dataset}.subclusterFavorites`;
     const userDoc = await Meteor.users.findOneAsync({ _id: userId }, { fields: { [path]: 1 } });

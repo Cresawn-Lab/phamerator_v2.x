@@ -298,6 +298,18 @@ Meteor.startup(() => {
       // Record send time in memory and in DB
       if (normalizedEmail) {
         magicLinkCooldowns.set(normalizedEmail, now);
+        if (magicLinkCooldowns.size > 2000) {
+          for (const [k, ts] of magicLinkCooldowns) {
+            if (now - ts >= 60000) {
+              magicLinkCooldowns.delete(k);
+            }
+          }
+          while (magicLinkCooldowns.size > 2000) {
+            const oldestKey = magicLinkCooldowns.keys().next().value;
+            if (!oldestKey) break;
+            magicLinkCooldowns.delete(oldestKey);
+          }
+        }
       }
       const targetId = freshUser?._id || userId;
       if (targetId) {

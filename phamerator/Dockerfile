@@ -19,15 +19,23 @@ RUN curl -fsSL https://install.meteor.com/ | sh && \
 
 WORKDIR /home/node/app
 
-# 1. Install npm dependencies first (cached across application code edits)
+# 1. Install npm dependencies and pre-fetch Meteor Atmosphere packages (cached across application code edits)
 COPY --chown=node:node package*.json ./
-RUN npm install --no-audit --no-fund
+COPY --chown=node:node .meteor/ ./.meteor/
+RUN npm install --no-audit --no-fund && \
+    for i in 1 2 3; do meteor list && break || { echo "Meteor package fetch attempt $i failed, retrying in 5s..."; sleep 5; }; done
 
 # 2. Copy the rest of the application source code
 COPY --chown=node:node . .
 
-# 3. Build the production bundle
-RUN meteor build --directory /home/node/build --server-only
+# 3. Build the production bundle (with retry for transient warehouse.meteor.com ECONNRESET)
+RUN for i in 1 2 3; do \
+      meteor build --directory /home/node/build --server-only && break || { \
+        echo "meteor build attempt $i failed, retrying in 5s..."; \
+        rm -rf /home/node/build; \
+        sleep 5; \
+      }; \
+    done && test -f /home/node/build/bundle/main.js
 
 # Stage 2: Create the production runtime image
 FROM node:24-bookworm-slim

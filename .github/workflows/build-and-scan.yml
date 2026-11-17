@@ -13,7 +13,6 @@ on:
 permissions:
   contents: read
   packages: write
-  security-events: write
 
 jobs:
   build-and-publish:
@@ -62,22 +61,25 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      - name: Install Trivy
+      - name: Install Trivy (pinned & checksum-verified)
         run: |
-          curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | sudo sh -s -- -b /usr/local/bin
+          TRIVY_VERSION="0.76.2"
+          ARCH="$(uname -m)"
+          if [ "$ARCH" = "aarch64" ] || [ "$ARCH" = "arm64" ]; then
+            TRIVY_ARCH="Linux-ARM64"
+          else
+            TRIVY_ARCH="Linux-64bit"
+          fi
+          TARBALL="trivy_${TRIVY_VERSION}_${TRIVY_ARCH}.tar.gz"
+          CHECKSUMS="trivy_${TRIVY_VERSION}_checksums.txt"
+          BASE_URL="https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}"
+          curl -sfLO "${BASE_URL}/${TARBALL}"
+          curl -sfLO "${BASE_URL}/${CHECKSUMS}"
+          sha256sum -c --ignore-missing "${CHECKSUMS}"
+          sudo tar -xzf "${TARBALL}" -C /usr/local/bin trivy
+          rm -f "${TARBALL}" "${CHECKSUMS}"
 
-      # Step 2: Run Trivy container security scans (SARIF + Table)
-      - name: Generate Trivy SARIF report
-        run: |
-          trivy image \
-            --format sarif \
-            --output trivy-results.sarif \
-            --severity CRITICAL,HIGH \
-            --ignore-unfixed \
-            --ignorefile .trivyignore \
-            --pkg-types os,library \
-            phamerator:test
-
+      # Step 2: Run Trivy container security scans (Table + CRITICAL Gate)
       - name: Generate Trivy Table report
         run: |
           trivy image \
@@ -88,14 +90,6 @@ jobs:
             --ignorefile .trivyignore \
             --pkg-types os,library \
             phamerator:test || true
-
-      - name: Upload SARIF report to GitHub Security Tab
-        uses: github/codeql-action/upload-sarif@b56ba49b26e50535fa1e7f7db0f4f7b4bf65d80d # v3.28.10
-        if: always() && hashFiles('trivy-results.sarif') != ''
-        continue-on-error: true
-        with:
-          sarif_file: 'trivy-results.sarif'
-          category: 'phamerator-v2.5'
 
       # Step 3: Publish scan report to Actions Summary & console
       - name: Publish security scan report to GitHub Actions summary
@@ -163,7 +157,8 @@ jobs:
           if [ -d "/home/ubuntu/Applications/phamerator.git" ]; then
             echo "Fetching latest changes on server..."
             cd /home/ubuntu/Applications/phamerator.git
-            git fetch https://x-access-token:${GITHUB_TOKEN}@github.com/${{ github.repository }}.git ${{ github.ref_name }} || true
+            AUTH_HEADER="AUTHORIZATION: basic $(printf 'x-access-token:%s' "${GITHUB_TOKEN}" | base64 -w0)"
+            git -c "http.https://github.com/.extraheader=${AUTH_HEADER}" fetch https://github.com/${{ github.repository }}.git ${{ github.ref_name }} || true
             git reset --hard FETCH_HEAD || true
           fi
 

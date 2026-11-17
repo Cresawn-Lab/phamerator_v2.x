@@ -1,4 +1,5 @@
 import { Roles } from 'meteor/alanning:roles';
+import { check } from 'meteor/check';
 import { Datasets } from "../imports/api/collections";
 import { Genomes } from "../imports/api/collections";
 import { Domains } from "../imports/api/collections";
@@ -25,40 +26,37 @@ import { canViewDataset } from "./methods.js";
 // })
 
 Meteor.publish("selected_tRNAs", async function (dataset, selectedGenomes) {
-  if (dataset) {
-    if (!this.userId) return;
-    if (!await canViewDataset(this.userId, dataset)) return [];
+  if (!dataset || !this.userId) return this.ready();
+  check(dataset, String);
+  check(selectedGenomes, [String]);
+  if (!await canViewDataset(this.userId, dataset)) return this.ready();
 
-    return TRNAs.find({ "PhageID": { $in: selectedGenomes }, dataset: dataset });
-  }
-  else {
-    return this.stop();
-  }
+  const safeGenomes = selectedGenomes.slice(0, 500);
+  return TRNAs.find({ "PhageID": { $in: safeGenomes }, dataset: dataset });
 });
 
 Meteor.publish("genomesWithSeq", async function (dataset, selectedGenomes) {
-  if (dataset) {
-    if (!this.userId) return [];
-    if (!await canViewDataset(this.userId, dataset)) return [];
+  if (!dataset || !this.userId) return this.ready();
+  check(dataset, String);
+  check(selectedGenomes, [String]);
+  if (!await canViewDataset(this.userId, dataset)) return this.ready();
 
-    const genomeCursor = Genomes.find(
-      { "phagename": { $in: selectedGenomes }, dataset: dataset },
-      { fields: { genes: 1, phageID: 1, phagename: 1, genomelength: 1, cluster: 1, subcluster: 1, dataset: 1, clusterSubcluster: 1 } }
-    );
-    const genomes = await genomeCursor.fetchAsync();
-    const genomeIds = genomes.map(g => g._id);
-    return [
-      genomeCursor,
-      Genes.find({ genome: { $in: genomeIds } })
-    ];
-  }
-  else {
-    return this.stop();
-  }
+  const safeGenomes = selectedGenomes.slice(0, 500);
+  const genomeCursor = Genomes.find(
+    { "phagename": { $in: safeGenomes }, dataset: dataset },
+    { fields: { genes: 1, phageID: 1, phagename: 1, genomelength: 1, cluster: 1, subcluster: 1, dataset: 1, clusterSubcluster: 1 } }
+  );
+  const genomes = await genomeCursor.fetchAsync();
+  const genomeIds = genomes.map(g => g._id);
+  return [
+    genomeCursor,
+    Genes.find({ genome: { $in: genomeIds } })
+  ];
 });
 
 Meteor.publish("proteinSeq", function (phagename) {
   if (!this.userId || !phagename) return this.ready();
+  check(phagename, String);
   return Proteins.find({ "phagename": phagename });
 });
 

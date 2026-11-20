@@ -6,8 +6,8 @@ on:
   pull_request:
     branches: [ v2.5, master, main ]
   schedule:
-    # Run every Monday at 04:00 UTC (weekly rebuild to ingest upstream security patches)
-    - cron: '0 4 * * 1'
+    # Run every Monday at 08:25 UTC (weekly rebuild & deploy to ingest upstream security patches)
+    - cron: '25 8 * * 1'
   workflow_dispatch:
 
 permissions:
@@ -146,8 +146,8 @@ jobs:
     name: Deploy to Production
     needs: build-and-publish
     runs-on: self-hosted
-    # Only deploy on direct push to v2.5, master, or main, or manual dispatch, not on PRs or scheduled scans
-    if: ((github.ref == 'refs/heads/v2.5' || github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main') && github.event_name == 'push') || github.event_name == 'workflow_dispatch'
+    # Deploy on direct push to v2.5/master/main, scheduled weekly rebuild, or manual dispatch (never on PRs)
+    if: ((github.ref == 'refs/heads/v2.5' || github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main') && (github.event_name == 'push' || github.event_name == 'schedule')) || github.event_name == 'workflow_dispatch'
 
     steps:
       - name: Pull latest image and recreate container
@@ -168,5 +168,6 @@ jobs:
 
           echo "Restarting phamerator_v2.5 container..."
           docker compose up -d phamerator_v2.5
+          docker image prune -f
 
           echo "Deployment successful!"

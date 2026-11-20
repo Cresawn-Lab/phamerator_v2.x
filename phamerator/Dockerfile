@@ -13,9 +13,9 @@ ENV METEOR_HEADLESS=1
 ENV CI=1
 ENV TOOL_NODE_FLAGS="--max-old-space-size=4096"
 
-# Install Meteor directly in /home/node/.meteor and pre-warm the exact Meteor 3.5.3 release
+# Install Meteor directly in /home/node/.meteor and pre-warm the exact Meteor 3.5.5 release
 RUN curl -fsSL https://install.meteor.com/ | sh && \
-    meteor --release 3.5.3 --version
+    meteor --release 3.5.5 --version
 
 WORKDIR /home/node/app
 

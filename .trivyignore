@@ -1,1 +1,8 @@
-# Track any intentional CVE suppressions for phamerator (Classic v2.5) here (none currently active).
+# Track any intentional CVE suppressions for phamerator (Classic v2.5) here.
+
+# CVE-2026-140004 (websocket-driver@0.7.5 bundled in Meteor 3.5.5 ddp-server / socket-stream-client)
+# Justification: Only affects legacy pre-RFC 6455 (draft75/draft76) WebSocket handshakes, which are
+# unreachable behind OCI firewall + Cloudflare Authenticated Origin Pull (mTLS) + Caddy (RFC 6455 only).
+# Overriding websocket-driver to 0.8.x breaks Meteor's bundled faye-websocket/sockjs WebSocket upgrades.
+# Remove once Meteor ships a compatible faye-websocket/websocket-driver >= 0.8.0 update.
+CVE-2026-140004

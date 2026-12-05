@@ -50,6 +50,11 @@ WORKDIR /app/programs/server
 RUN apt-get update && apt-get install -y --no-install-recommends \
     python3 make g++ \
     && npm install --omit=dev --no-audit --no-fund \
+    && mkdir -p /tmp/ws-patch \
+    && npm install --prefix /tmp/ws-patch --omit=dev --no-audit --no-fund websocket-driver@^0.8.3 \
+    && find /app/programs/server -type d -name websocket-driver -prune -exec sh -c 'for d; do rm -rf "$d" && cp -a /tmp/ws-patch/node_modules/websocket-driver "$d"; done' _ {} + \
+    && rm -rf /tmp/ws-patch \
+    && node -e "const p = require('/app/programs/server/npm/node_modules/meteor/ddp-server/node_modules/websocket-driver/package.json'); const d = require('/app/programs/server/npm/node_modules/meteor/ddp-server/node_modules/websocket-driver'); if (!p.version.startsWith('0.8.') || typeof d.server !== 'function' || typeof d.client !== 'function') { console.error('websocket-driver patch check failed:', p.version); process.exit(1); }" \
     && apt-get purge -y python3 make g++ \
     && apt-get autoremove -y \
     && rm -rf /var/lib/apt/lists/* \

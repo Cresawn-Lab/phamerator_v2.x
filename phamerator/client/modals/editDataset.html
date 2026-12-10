@@ -12,23 +12,36 @@
             <div class="card-body bg-light text-secondary">
               <ul class="list-unstyled mb-0">
                 <li class="mb-3">
-                  <div class="form-floating position-relative">
-                    <input type="text" id="autocomplete-input" class="form-control" autocomplete="off" placeholder="search by name or email" list="user-datalist">
-                    <label for="autocomplete-input">search by name or email</label>
-                    <datalist id="user-datalist">
-                      {{#each userOption in autocompleteUsersList}}
-                        <option value="{{userOption}}"></option>
+                  <div class="position-relative">
+                    <div class="input-group">
+                      <div class="form-floating flex-grow-1">
+                        <input type="text" id="autocomplete-input" class="form-control" autocomplete="off" placeholder="Search the user directory or add by email">
+                        <label for="autocomplete-input">Search the user directory or add by email</label>
+                      </div>
+                      <button type="button" id="add-collaborator-btn" class="btn btn-primary">Add</button>
+                    </div>
+                    {{#if directoryMatches.length}}
+                    <div id="collaborator-suggestions" class="list-group position-absolute w-100 shadow-sm mt-1" style="z-index: 1060; max-height: 260px; overflow-y: auto;">
+                      {{#each match in directoryMatches}}
+                      <button type="button" class="list-group-item list-group-item-action py-2 px-3 d-flex justify-content-between align-items-center collaborator-suggestion" data-id="{{match._id}}">
+                        <span class="fw-semibold text-truncate me-2">{{match.name}}</span>
+                        <span class="small text-muted text-truncate">{{match.email}}</span>
+                      </button>
                       {{/each}}
-                    </datalist>
+                    </div>
+                    {{/if}}
                   </div>
+                  {{#if collaborateError}}
+                  <div class="alert alert-danger py-2 px-3 mt-2 mb-0 small" role="alert">{{collaborateError}}</div>
+                  {{/if}}
                 </li>
                 <li class="mb-2">
-                  <span class="badge bg-success text-white rounded-pill px-3 py-2 fs-6">{{owner.name}}</span>
+                  <span class="badge bg-success text-white rounded-pill px-3 py-2 fs-6">{{ownerDisplay}}</span>
                 </li>
                 {{#each user in usersThatCanView}}
                 <li class="d-inline-block me-2 mb-2">
                   <span class="badge bg-secondary text-white rounded-pill px-3 py-2 fs-6 d-flex align-items-center" data-id="{{user._id}}">
-                    {{user.name}}
+                    <span>{{user.name}}{{#if user.email}} <span class="fw-normal opacity-75">({{user.email}})</span>{{/if}}</span>
                     <i class="close material-icons ms-2" style="font-size: 16px; cursor: pointer;">close</i>
                   </span>
                 </li>

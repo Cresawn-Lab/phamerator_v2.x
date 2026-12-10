@@ -59,6 +59,20 @@ export async function canViewDataset(userId, dataset) {
   return ownerScopes.includes(dataset);
 }
 
+async function assertDatasetCollaborateOwner(actingUserId, role, group) {
+  if (!actingUserId) throw new Meteor.Error('401', 'Not logged in');
+  if (!ALLOWED_COLLABORATE_ROLES.includes(role)) throw new Meteor.Error('400', 'Invalid role');
+  if (!VALID_DATASET_NAME.test(group)) throw new Meteor.Error('400', 'Invalid dataset name');
+  const isOwner = await Roles.userIsInRoleAsync(actingUserId, 'owner', group);
+  if (!isOwner) throw new Meteor.Error('403', 'Not authorized: You must be an owner of this dataset.');
+}
+
+async function grantDatasetRole(targetUserId, role, group) {
+  await Roles.addUsersToRolesAsync(targetUserId, role, group);
+  const key = `selectedData.${group}`;
+  await Meteor.users.updateAsync({ _id: targetUserId }, { $set: { [key]: { genomeMaps: [] } } });
+}
+
 Meteor.methods({
   "generateApiKey": async function () {
     if (!this.userId) throw new Meteor.Error('401', 'Not logged in');
@@ -97,28 +111,45 @@ Meteor.methods({
     check(user, Match.OneOf(String, Object));
     check(role, String);
     check(group, String);
-    if (!this.userId) throw new Meteor.Error('401', 'Not logged in');
-    if (!ALLOWED_COLLABORATE_ROLES.includes(role)) throw new Meteor.Error('400', 'Invalid role');
-    if (!VALID_DATASET_NAME.test(group)) throw new Meteor.Error('400', 'Invalid dataset name');
-    const isOwner = await Roles.userIsInRoleAsync(this.userId, 'owner', group);
-    if (!isOwner) throw new Meteor.Error('403', 'Not authorized: You must be an owner of this dataset.');
+    await assertDatasetCollaborateOwner(this.userId, role, group);
 
     const targetUserId = typeof user === 'object' ? user._id : user;
     check(targetUserId, String);
-    await Roles.addUsersToRolesAsync(targetUserId, role, group);
-    const key = `selectedData.${group}`;
-    const projection = { [key]: { genomeMaps: [] } };
-    await Meteor.users.updateAsync({ _id: targetUserId }, { $set: projection });
+    await grantDatasetRole(targetUserId, role, group);
+  },
+  "addUserToRoleByEmail": async function (email, role, group) {
+    check(email, String);
+    check(role, String);
+    check(group, String);
+    await assertDatasetCollaborateOwner(this.userId, role, group);
+
+    const normalizedEmail = email.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+      throw new Meteor.Error('400', 'Please enter a valid email address.');
+    }
+
+    const escaped = escapeRegExp(normalizedEmail);
+    const targetUser = await Meteor.users.findOneAsync(
+      { 'emails.address': new RegExp(`^${escaped}$`, 'i') },
+      { fields: { _id: 1, name: 1, username: 1, 'profile.name': 1, 'emails.address': 1 } }
+    );
+    if (!targetUser) {
+      throw new Meteor.Error('404', `No Phamerator account found for "${normalizedEmail}". Ask them to sign in at least once first.`);
+    }
+
+    await grantDatasetRole(targetUser._id, role, group);
+
+    return {
+      _id: targetUser._id,
+      name: targetUser.name || targetUser.profile?.name || targetUser.username || 'Unknown',
+      email: targetUser.emails?.[0]?.address || normalizedEmail
+    };
   },
   "removeUserFromRole": async function (user, role, group) {
     check(user, Match.OneOf(String, Object));
     check(role, String);
     check(group, String);
-    if (!this.userId) throw new Meteor.Error('401', 'Not logged in');
-    if (!ALLOWED_COLLABORATE_ROLES.includes(role)) throw new Meteor.Error('400', 'Invalid role');
-    if (!VALID_DATASET_NAME.test(group)) throw new Meteor.Error('400', 'Invalid dataset name');
-    const isOwner = await Roles.userIsInRoleAsync(this.userId, 'owner', group);
-    if (!isOwner) throw new Meteor.Error('403', 'Not authorized: You must be an owner of this dataset.');
+    await assertDatasetCollaborateOwner(this.userId, role, group);
 
     const targetUserId = typeof user === 'object' ? user._id : user;
     check(targetUserId, String);
@@ -135,23 +166,50 @@ Meteor.methods({
     if (!isOwner) throw new Meteor.Error('403', 'Not authorized: You must be an owner of this dataset.');
 
     const cursor = await Roles.getUsersInRoleAsync(role, group, {
-      queryOptions: { fields: { _id: 1, name: 1, username: 1, 'profile.name': 1 } }
+      queryOptions: { fields: { _id: 1, name: 1, username: 1, 'profile.name': 1, 'emails.address': 1 } }
     });
     const users = await cursor.fetchAsync();
     return users.map(u => ({
       _id: u._id,
-      name: u.name || u.profile?.name || u.username || 'Unknown'
+      name: u.name || u.profile?.name || u.username || 'Unknown',
+      email: u.emails?.[0]?.address || ''
     }));
   },
-  "getDirectoryUsersForDataset": async function (group) {
+  "searchDirectoryUsersForDataset": async function (group, query) {
     check(group, String);
+    check(query, String);
     if (!this.userId) throw new Meteor.Error('401', 'Not logged in');
+    if (!VALID_DATASET_NAME.test(group)) throw new Meteor.Error('400', 'Invalid dataset name');
     const isOwner = await Roles.userIsInRoleAsync(this.userId, 'owner', group);
     if (!isOwner) throw new Meteor.Error('403', 'Not authorized: You must be an owner of this dataset.');
 
+    const trimmed = query.trim().slice(0, 100);
+    if (trimmed.length < 3) return [];
+
+    const safeRegex = new RegExp(escapeRegExp(trimmed), 'i');
+
+    const viewersCursor = await Roles.getUsersInRoleAsync('view', group, {
+      queryOptions: { fields: { _id: 1 } }
+    });
+    const viewers = await viewersCursor.fetchAsync();
+    const excludedIds = [this.userId, ...viewers.map(u => u._id)];
+
     const users = await Meteor.users.find(
-      { 'profile.includeInDirectory': true },
-      { fields: { name: 1, 'emails.address': 1, username: 1, 'profile.name': 1 } }
+      {
+        _id: { $nin: excludedIds },
+        'profile.includeInDirectory': true,
+        $or: [
+          { name: safeRegex },
+          { 'profile.name': safeRegex },
+          { username: safeRegex },
+          { 'emails.address': safeRegex }
+        ]
+      },
+      {
+        fields: { name: 1, 'emails.address': 1, username: 1, 'profile.name': 1 },
+        limit: 15,
+        sort: { name: 1 }
+      }
     ).fetchAsync();
 
     return users.map(u => ({

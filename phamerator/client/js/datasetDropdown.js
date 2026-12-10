@@ -35,11 +35,17 @@ Template.datasetDropdown.onRendered(function () {
     if (editModal) {
       editModal.addEventListener('show.bs.modal', function () {
         getUsersThatCanView();
+        if (typeof clearCollaborateSearch === 'function') {
+          clearCollaborateSearch();
+        }
         $('#editDataset .modal-body').animate({ scrollTop: 0 }, "fast");
       });
       editModal.addEventListener('hidden.bs.modal', function () {
         const input = document.getElementById('autocomplete-input');
         if (input) input.value = "";
+        if (typeof clearCollaborateSearch === 'function') {
+          clearCollaborateSearch();
+        }
       });
     }
   });

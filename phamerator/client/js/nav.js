@@ -13,6 +13,9 @@ switch_dataset = function (dataset) {
     Meteor.call("updatePreferredDataset", dataset);
   }
   usersThatCanView = getUsersThatCanView()
+  if (typeof clearCollaborateSearch === 'function') {
+    clearCollaborateSearch();
+  }
 
 
   genomesWithSeqHandlers.map(handler => handler.stop())

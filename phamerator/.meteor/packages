@@ -6,22 +6,22 @@
 
 meteor-base@1.5.2             # Packages every Meteor app needs to have
 mobile-experience@1.1.2       # Packages for a great mobile UX
-mongo@2.5.2                   # The database Meteor supports right now
-session@1.2.3                 # Client-side reactive dictionary for your app
+mongo@2.6.1                   # The database Meteor supports right now
+session@1.2.4                 # Client-side reactive dictionary for your app
 jquery@3.0.0                  # Helpful client-side library
-tracker@1.3.4                 # Meteor's client-side reactive programming library
+tracker@1.3.5                 # Meteor's client-side reactive programming library
 
 es5-shim@4.8.1                # ECMAScript 5 compatibility for older browsers.
-ecmascript@0.19.1              # Enable ECMAScript2015+ syntax in app code
+ecmascript@0.19.2              # Enable ECMAScript2015+ syntax in app code
 
-accounts-passwordless@3.1.1_2
-reactive-dict@1.3.2
+accounts-passwordless@3.1.2
+reactive-dict@1.3.3
 standard-minifier-css@1.10.1
-standard-minifier-js@3.2.0
+standard-minifier-js@3.3.0
 reactive-var@1.0.13
-shell-server@0.7.1
-email@3.2.0
-dynamic-import@0.8.0
+shell-server@0.7.2
+email@3.2.1
+dynamic-import@0.8.1
 underscore@1.0.10
 reywood:publish-composite
 blaze-html-templates

@@ -1,5 +1,5 @@
 # Stage 1: Build the Meteor app
-FROM node:24-bookworm AS builder
+FROM node:26-trixie AS builder
 
 RUN apt-get update && \
     apt-get install -y --no-install-recommends python3 make g++ git curl bash ca-certificates && \
@@ -13,9 +13,9 @@ ENV METEOR_HEADLESS=1
 ENV CI=1
 ENV TOOL_NODE_FLAGS="--max-old-space-size=4096"
 
-# Install Meteor directly in /home/node/.meteor and pre-warm the exact Meteor 3.5.5 release
+# Install Meteor directly in /home/node/.meteor and pre-warm the exact Meteor 3.6.1 release
 RUN curl -fsSL https://install.meteor.com/ | sh && \
-    meteor --release 3.5.5 --version
+    meteor --release 3.6.1 --version
 
 WORKDIR /home/node/app
 
@@ -38,7 +38,7 @@ RUN for i in 1 2 3; do \
     done && test -f /home/node/build/bundle/main.js
 
 # Stage 2: Create the production runtime image
-FROM node:24-bookworm-slim
+FROM node:26-trixie-slim
 
 WORKDIR /app
 
@@ -47,14 +47,16 @@ COPY --chown=node:node --from=builder /home/node/build/bundle ./
 
 # Install temporary build tools, compile server modules, then purge all build tools, caches, and package managers
 WORKDIR /app/programs/server
-RUN apt-get update && apt-get install -y --no-install-recommends \
+RUN apt-get update && \
+    DEBIAN_FRONTEND=noninteractive apt-get upgrade -y && \
+    apt-get install -y --no-install-recommends \
     python3 make g++ \
     && npm install --omit=dev --no-audit --no-fund \
     && apt-get purge -y python3 make g++ \
     && apt-get autoremove -y \
     && rm -rf /var/lib/apt/lists/* \
     && rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx /opt/yarn* /usr/local/bin/yarn* /usr/local/lib/node_modules/corepack \
-    && rm -rf node_modules/node-gyp node_modules/cacache /root/.npm /root/.cache \
+    && rm -rf node_modules/node-gyp node_modules/@mapbox node_modules/tar node_modules/cacache /root/.npm /root/.cache \
     && chown -R node:node /app
 
 WORKDIR /app

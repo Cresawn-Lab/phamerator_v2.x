@@ -13,6 +13,25 @@ import crypto from 'crypto';
 const VALID_DATASET_NAME = /^[a-zA-Z0-9_\-]+$/;
 const ALLOWED_COLLABORATE_ROLES = ['view'];
 
+function escapeRegExp(str) {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+export function buildDatasetOwnerConditions(user) {
+  const conditions = [];
+  if (!user) return conditions;
+  if (user.username) conditions.push({ owner: user.username });
+  if (user.emails && Array.isArray(user.emails)) {
+    user.emails.forEach(e => {
+      if (e && e.address) {
+        const escaped = escapeRegExp(e.address.trim());
+        conditions.push({ owner: new RegExp(`^${escaped}$`, 'i') });
+      }
+    });
+  }
+  return conditions;
+}
+
 /**
  * Check if the user is authorized to view data for a specific dataset
  * (either marked public: true, user is the dataset owner, or user has 'view'/'owner' scope in alanning:roles).
@@ -25,21 +44,13 @@ export async function canViewDataset(userId, dataset) {
 
   // Check if user is the dataset owner
   const user = await Meteor.users.findOneAsync({ _id: userId });
-  if (user) {
-    const ownerConditions = [];
-    if (user.username) ownerConditions.push({ owner: user.username });
-    if (user.emails && Array.isArray(user.emails)) {
-      user.emails.forEach(e => {
-        if (e && e.address) ownerConditions.push({ owner: e.address });
-      });
-    }
-    if (ownerConditions.length > 0) {
-      const isOwner = await Datasets.findOneAsync({
-        name: dataset,
-        $or: ownerConditions
-      });
-      if (isOwner) return true;
-    }
+  const ownerConditions = buildDatasetOwnerConditions(user);
+  if (ownerConditions.length > 0) {
+    const isOwner = await Datasets.findOneAsync({
+      name: dataset,
+      $or: ownerConditions
+    });
+    if (isOwner) return true;
   }
 
   const viewScopes = await Roles.getScopesForUserAsync(userId, "view");

@@ -6,7 +6,7 @@ import { Domains } from "../imports/api/collections";
 import { TRNAs } from "../imports/api/collections";
 import { Genes } from "../imports/api/collections";
 import { Proteins } from "../imports/api/collections";
-import { canViewDataset } from "./methods.js";
+import { buildDatasetOwnerConditions, canViewDataset } from "./methods.js";
 
 // set up Genomes collection
 // publish just genome names and clusters
@@ -70,25 +70,17 @@ Meteor.publishComposite("datasets", {
         return this.ready();
       }
 
-      const scopes = await Roles.getScopesForUserAsync(this.userId, "view");
-      
+      const viewScopes = await Roles.getScopesForUserAsync(this.userId, "view");
+      const ownerScopes = await Roles.getScopesForUserAsync(this.userId, "owner");
+      const scopes = [...new Set([...viewScopes, ...ownerScopes])];
+
       const queryOrConditions = [{ public: true }];
 
-      if (scopes && scopes.length > 0) {
+      if (scopes.length > 0) {
         queryOrConditions.push({ name: { $in: scopes } });
       }
 
-      if (user.username) {
-        queryOrConditions.push({ owner: user.username });
-      }
-
-      if (user.emails && Array.isArray(user.emails)) {
-        user.emails.forEach(e => {
-          if (e && e.address) {
-            queryOrConditions.push({ owner: e.address });
-          }
-        });
-      }
+      queryOrConditions.push(...buildDatasetOwnerConditions(user));
 
       return Datasets.find({
         $or: queryOrConditions

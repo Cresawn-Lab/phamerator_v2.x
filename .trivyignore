@@ -6,3 +6,11 @@
 # Overriding websocket-driver to 0.8.x breaks Meteor's bundled faye-websocket/sockjs WebSocket upgrades.
 # Remove once Meteor ships a compatible faye-websocket/websocket-driver >= 0.8.0 update.
 CVE-2026-140004
+
+# CVE-2026-126837 (mongodb@6.16.0 bundled in Meteor 3.6.1 npm-mongo@6.18.1)
+# Justification: Only affects mongodb+srv:// DNS SRV host discovery, which is unused in our
+# deployment; phamerator_v2.5 connects via direct mongodb:// URLs to the local mongodb:27017
+# container over the internal Docker backend-net bridge. The fix requires mongodb >= 7.8.0
+# (major driver jump incompatible with Meteor's bundled mongo/npm-mongo v6 wrapper).
+# Remove once Meteor ships an npm-mongo update bundling mongodb >= 7.8.0.
+CVE-2026-126837

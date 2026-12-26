@@ -12,6 +12,39 @@ import crypto from 'crypto';
 
 const VALID_DATASET_NAME = /^[a-zA-Z0-9_\-]+$/;
 const ALLOWED_COLLABORATE_ROLES = ['view'];
+const collaborateRateLimits = new Map();
+const MAX_COLLABORATE_RATE_LIMIT_ENTRIES = 5000;
+
+function checkCollaborateRateLimit(userId, action, maxRequests, windowMs, errorMessage) {
+  const now = Date.now();
+  const key = `${action}:${userId}`;
+  let timestamps = collaborateRateLimits.get(key) || [];
+  timestamps = timestamps.filter(ts => now - ts < windowMs);
+
+  if (timestamps.length >= maxRequests) {
+    collaborateRateLimits.set(key, timestamps);
+    throw new Meteor.Error('429', errorMessage);
+  }
+
+  timestamps.push(now);
+  collaborateRateLimits.set(key, timestamps);
+
+  if (collaborateRateLimits.size > MAX_COLLABORATE_RATE_LIMIT_ENTRIES) {
+    for (const [k, list] of collaborateRateLimits) {
+      const active = list.filter(ts => now - ts < windowMs);
+      if (active.length === 0) {
+        collaborateRateLimits.delete(k);
+      } else {
+        collaborateRateLimits.set(k, active);
+      }
+    }
+    while (collaborateRateLimits.size > MAX_COLLABORATE_RATE_LIMIT_ENTRIES) {
+      const oldestKey = collaborateRateLimits.keys().next().value;
+      if (!oldestKey) break;
+      collaborateRateLimits.delete(oldestKey);
+    }
+  }
+}
 
 function escapeRegExp(str) {
   return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -59,18 +92,38 @@ export async function canViewDataset(userId, dataset) {
   return ownerScopes.includes(dataset);
 }
 
+async function isDatasetOwner(actingUserId, group) {
+  if (await Roles.userIsInRoleAsync(actingUserId, 'owner', group)) {
+    return true;
+  }
+  const user = await Meteor.users.findOneAsync(
+    { _id: actingUserId },
+    { fields: { username: 1, 'emails.address': 1 } }
+  );
+  const ownerConditions = buildDatasetOwnerConditions(user);
+  if (ownerConditions.length === 0) return false;
+  const ownedDataset = await Datasets.findOneAsync(
+    { name: group, $or: ownerConditions },
+    { fields: { _id: 1 } }
+  );
+  return !!ownedDataset;
+}
+
 async function assertDatasetCollaborateOwner(actingUserId, role, group) {
   if (!actingUserId) throw new Meteor.Error('401', 'Not logged in');
   if (!ALLOWED_COLLABORATE_ROLES.includes(role)) throw new Meteor.Error('400', 'Invalid role');
   if (!VALID_DATASET_NAME.test(group)) throw new Meteor.Error('400', 'Invalid dataset name');
-  const isOwner = await Roles.userIsInRoleAsync(actingUserId, 'owner', group);
+  const isOwner = await isDatasetOwner(actingUserId, group);
   if (!isOwner) throw new Meteor.Error('403', 'Not authorized: You must be an owner of this dataset.');
 }
 
 async function grantDatasetRole(targetUserId, role, group) {
   await Roles.addUsersToRolesAsync(targetUserId, role, group);
   const key = `selectedData.${group}`;
-  await Meteor.users.updateAsync({ _id: targetUserId }, { $set: { [key]: { genomeMaps: [] } } });
+  await Meteor.users.updateAsync(
+    { _id: targetUserId, [key]: { $exists: false } },
+    { $set: { [key]: { genomeMaps: [] } } }
+  );
 }
 
 Meteor.methods({
@@ -123,8 +176,16 @@ Meteor.methods({
     check(group, String);
     await assertDatasetCollaborateOwner(this.userId, role, group);
 
+    checkCollaborateRateLimit(
+      this.userId,
+      'addUserToRoleByEmail',
+      10,
+      60 * 1000,
+      'Too many collaborator lookup requests. Please wait a minute and try again.'
+    );
+
     const normalizedEmail = email.trim().toLowerCase();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+    if (normalizedEmail.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
       throw new Meteor.Error('400', 'Please enter a valid email address.');
     }
 
@@ -162,7 +223,7 @@ Meteor.methods({
     if (!this.userId) throw new Meteor.Error('401', 'Not logged in');
     if (!['view', 'owner'].includes(role)) throw new Meteor.Error('400', 'Invalid role');
     if (!VALID_DATASET_NAME.test(group)) throw new Meteor.Error('400', 'Invalid dataset name');
-    const isOwner = await Roles.userIsInRoleAsync(this.userId, 'owner', group);
+    const isOwner = await isDatasetOwner(this.userId, group);
     if (!isOwner) throw new Meteor.Error('403', 'Not authorized: You must be an owner of this dataset.');
 
     const cursor = await Roles.getUsersInRoleAsync(role, group, {
@@ -180,8 +241,16 @@ Meteor.methods({
     check(query, String);
     if (!this.userId) throw new Meteor.Error('401', 'Not logged in');
     if (!VALID_DATASET_NAME.test(group)) throw new Meteor.Error('400', 'Invalid dataset name');
-    const isOwner = await Roles.userIsInRoleAsync(this.userId, 'owner', group);
+    const isOwner = await isDatasetOwner(this.userId, group);
     if (!isOwner) throw new Meteor.Error('403', 'Not authorized: You must be an owner of this dataset.');
+
+    checkCollaborateRateLimit(
+      this.userId,
+      'searchDirectoryUsersForDataset',
+      30,
+      60 * 1000,
+      'Too many directory searches. Please slow down and try again.'
+    );
 
     const trimmed = query.trim().slice(0, 100);
     if (trimmed.length < 3) return [];
